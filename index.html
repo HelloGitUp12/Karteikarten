@@ -59,7 +59,6 @@ button,input,textarea,select{font-family:inherit}
 .btn{font-size:16px;font-weight:700}
 .del{font-size:14px;font-weight:600}
 input,textarea{font-size:16px}
-#topSel{margin-top:-4px}
 select{width:100%;font-size:16px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
 @media (max-width:420px){.item .box{display:none}}
 @media (prefers-reduced-motion:reduce){.card{transition:none}}
@@ -74,16 +73,15 @@ select{width:100%;font-size:16px;color:var(--ink);background:var(--surface);bord
   </div>
 
   <div id="vStudy">
-    <select id="deckSel" aria-label="Fach"></select>
-    <select id="topSel" aria-label="Thema"></select>
+    <select id="deckSel" aria-label="Bereich"></select>
     <div class="meta"><span id="cnt"></span><span id="boxinfo"></span></div>
     <div id="studyArea"></div>
   </div>
 
   <div id="vCards" hidden>
-    <select id="dk" aria-label="Bereich"><option value="EWS">EWS</option><option value="Chemie">Chemie</option></select>
+    <select id="dk" aria-label="Bereich"></select>
+    <div class="row" style="margin:0 0 10px"><input id="nb" placeholder="Neuer Bereich" autocomplete="off" style="margin:0"><button class="btn main" id="nbBtn" style="flex:none;padding:12px 18px">+</button></div>
     <input id="q" placeholder="Vorderseite (Frage)" autocomplete="off">
-    <select id="tp" aria-label="Thema"></select>
     <textarea id="a" placeholder="Rückseite (Antwort)"></textarea>
     <div class="pics">
       <label class="pic">Bild zur Frage<input type="file" id="qi" accept="image/*"></label>
@@ -92,8 +90,10 @@ select{width:100%;font-size:16px;color:var(--ink);background:var(--surface);bord
     <button class="btn main" id="add" style="width:100%">Karte speichern</button>
     <div class="list" id="list"></div>
     <div class="list">
+      <label class="pic" style="display:block;margin-bottom:10px">JSON-Datei laden (Frage/Antwort)<input type="file" id="jf" accept=".json,application/json,text/plain"></label>
       <textarea id="bk" placeholder="Backup: Code erscheint hier. Zum Wiederherstellen Code einfügen."></textarea>
       <div class="row" style="margin-top:0"><button class="btn main" id="exp">Backup erstellen</button><button class="btn main" id="imp">Importieren</button></div>
+      <div class="hint" id="msg"></div>
     </div>
   </div>
 </div>
@@ -111,7 +111,7 @@ function load(){
   try{ var r = localStorage.getItem(KEY); if(r) return JSON.parse(r); }catch(e){}
   return seed;
 }
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify(cards)); }catch(e){ alert('Speicher voll: Lösche ein paar Karten mit Bildern.'); } }
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(cards)); }catch(e){ say('Speicher voll: Lösche ein paar Karten mit Bildern.'); } }
 var pend = {qi:null, ai:null};
 function mkImg(src){ var i = document.createElement('img'); i.src = src; i.alt = ''; return i; }
 function shrink(file){
@@ -135,32 +135,16 @@ function shrink(file){
 }
 function $(id){ return document.getElementById(id); }
 
-var deck = '', topic = '', editId = null;
-function inDeck(){
-  return cards.filter(function(c){
-    if(deck && c.deck !== deck) return false;
-    if(topic === '__none') return !c.topic;
-    if(topic && c.topic !== topic) return false;
-    return true;
-  });
+var deck = '', editId = null;
+function inDeck(){ return cards.filter(function(c){ return !deck || c.deck === deck; }); }
+var BK = 'karten-bereiche', extra = loadB();
+function loadB(){ try{ var r = JSON.parse(localStorage.getItem(BK)); if(Array.isArray(r)) return r; }catch(e){} return ['EWS', 'Chemie']; }
+function decks(){ var s = extra.slice(); cards.forEach(function(c){ if(c.deck && s.indexOf(c.deck) < 0) s.push(c.deck); }); return s; }
+function renderDK(){
+  var s = $('dk'), v = s.value; s.innerHTML = '';
+  decks().forEach(function(n){ var o = document.createElement('option'); o.value = n; o.textContent = n; s.appendChild(o); });
+  if(v && decks().indexOf(v) >= 0) s.value = v;
 }
-var PRESET = {EWS: ['Einführung', 'Speicherbedarf', 'Thermische Speicherung', 'Mechanische ESP', 'Chemische ESP', 'Batterietestung']};
-function presetOf(d){ return d ? (PRESET[d] || []) : [].concat(PRESET.EWS); }
-function topicsOf(d, all){
-  var seen = {}, out = [];
-  cards.forEach(function(c){ if((!d || c.deck === d) && c.topic && !seen[c.topic]){ seen[c.topic] = 1; out.push(c.topic); } });
-  var pre = presetOf(d);
-  out.sort(function(a, b){
-    var ia = pre.indexOf(a), ib = pre.indexOf(b);
-    if(ia >= 0 && ib >= 0) return ia - ib;
-    if(ia >= 0) return -1;
-    if(ib >= 0) return 1;
-    return a.localeCompare(b, 'de', {numeric: true});
-  });
-  if(all){ out = pre.concat(out.filter(function(n){ return pre.indexOf(n) < 0; })); }
-  return out;
-}
-function decks(){ return ['EWS', 'Chemie']; }
 function renderDecks(){
   if(deck && decks().indexOf(deck) < 0){ deck = ''; pick(); }
   var s = $('deckSel'), all = decks();
@@ -169,28 +153,7 @@ function renderDecks(){
   all.forEach(function(n){
     var o2 = document.createElement('option'); o2.value = n; o2.textContent = n; s.appendChild(o2);
   });
-  s.value = deck;
-  var ts = $('topSel'), tl = topicsOf(deck, true);
-  var hasNone = cards.some(function(c){ return (!deck || c.deck === deck) && !c.topic; });
-  if(topic && topic !== '__none' && tl.indexOf(topic) < 0){ topic = ''; pick(); }
-  ts.innerHTML = '';
-  var o3 = document.createElement('option'); o3.value = ''; o3.textContent = 'Alle Themen'; ts.appendChild(o3);
-  tl.forEach(function(n){
-    var cnt = cards.filter(function(c){ return (!deck || c.deck === deck) && c.topic === n; }).length;
-    var o4 = document.createElement('option'); o4.value = n; o4.textContent = n + ' (' + cnt + ')'; ts.appendChild(o4);
-  });
-  if(hasNone && tl.length){ var o5 = document.createElement('option'); o5.value = '__none'; o5.textContent = 'Ohne Thema'; ts.appendChild(o5); }
-  ts.value = topic;
-  ts.style.display = tl.length ? '' : 'none';
-}
-function renderTopicList(keep){
-  var t = $('tp'), v = keep !== undefined ? keep : t.value, list = topicsOf($('dk').value, true);
-  if(v && list.indexOf(v) < 0) list.push(v);
-  t.innerHTML = '';
-  var o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Thema wählen'; t.appendChild(o0);
-  list.forEach(function(n){ var o = document.createElement('option'); o.value = n; o.textContent = n; t.appendChild(o); });
-  t.value = v || '';
-  t.style.display = list.length ? '' : 'none';
+  s.value = deck; renderDK();
 }
 function pick(){
   var open = inDeck().filter(function(c){ return c.box < 4; });
@@ -265,7 +228,7 @@ function renderList(){
     var it = document.createElement('div'); it.className = 'item';
     var x = document.createElement('div'); x.className = 'x';
     var b = document.createElement('b'); b.textContent = c.q;
-    var s = document.createElement('span'); s.textContent = (c.deck ? c.deck + ' · ' : '') + (c.topic ? c.topic + ' · ' : '') + c.a;
+    var s = document.createElement('span'); s.textContent = (c.deck ? c.deck + ' · ' : '') + c.a;
     x.appendChild(b); x.appendChild(s);
     var bx = document.createElement('div'); bx.className = 'box'; bx.textContent = 'Stufe ' + c.box;
     var d = document.createElement('button'); d.className = 'del'; d.textContent = 'Löschen';
@@ -273,7 +236,7 @@ function renderList(){
     if(c.qi || c.ai){ var th = mkImg(c.qi || c.ai); th.className = 'thumb'; it.appendChild(th); }
     it.appendChild(x); it.appendChild(bx); var ed = document.createElement('button'); ed.className = 'del'; ed.style.color = 'var(--accent)'; ed.textContent = 'Ändern';
     ed.onclick = function(){
-      editId = c.id; $('q').value = c.q; $('a').value = c.a; $('dk').value = c.deck || 'EWS'; renderTopicList(c.topic || '');
+      editId = c.id; $('q').value = c.q; $('a').value = c.a; $('dk').value = c.deck || 'EWS';
       pend = {qi: c.qi || null, ai: c.ai || null};
       $('qi').parentNode.firstChild.textContent = 'Bild zur Frage' + (c.qi ? ' ✓' : '');
       $('ai').parentNode.firstChild.textContent = 'Bild zur Antwort' + (c.ai ? ' ✓' : '');
@@ -287,24 +250,24 @@ $('add').onclick = function(){
   var q = $('q').value.trim(), a = $('a').value.trim();
   if(!q && !pend.qi){ $('q').focus(); return; }
   if(!a && !pend.ai){ $('a').focus(); return; }
-  var dk = $('dk').value.trim(), tp = $('tp').value.trim();
+  var dk = $('dk').value.trim();
   if(editId){
     var e = cards.filter(function(k){ return k.id === editId; })[0];
-    if(e){ e.q = q; e.a = a; e.qi = pend.qi; e.ai = pend.ai; e.deck = dk; e.topic = tp; }
+    if(e){ e.q = q; e.a = a; e.qi = pend.qi; e.ai = pend.ai; e.deck = dk; }
     editId = null; $('add').textContent = 'Karte speichern';
-  } else { cards.unshift({id: Date.now(), q: q, a: a, qi: pend.qi, ai: pend.ai, deck: dk, topic: tp, box: 1}); }
+  } else { cards.unshift({id: Date.now(), q: q, a: a, qi: pend.qi, ai: pend.ai, deck: dk, box: 1}); }
   pend = {qi:null, ai:null};
   $('qi').value = ''; $('ai').value = '';
   $('qi').parentNode.firstChild.textContent = 'Bild zur Frage';
   $('ai').parentNode.firstChild.textContent = 'Bild zur Antwort';
   $('q').value = ''; $('a').value = ''; $('q').focus();
-  save(); if(!cur){ pick(); } renderList(); renderStudy(); renderTopicList();
+  save(); if(!cur){ pick(); } renderList(); renderStudy();
 };
 
 function tab(study){
   $('vStudy').hidden = !study; $('vCards').hidden = study;
   $('tStudy').classList.toggle('on', study); $('tCards').classList.toggle('on', !study);
-  if(study){ flipped = false; if(!cur) pick(); renderStudy(); } else { renderList(); renderTopicList(); }
+  if(study){ flipped = false; if(!cur) pick(); renderStudy(); } else { renderList(); }
 }
 $('tStudy').onclick = function(){ tab(true); };
 $('tCards').onclick = function(){ tab(false); };
@@ -321,18 +284,55 @@ function wire(id, label){
 }
 wire('qi', 'Bild zur Frage'); wire('ai', 'Bild zur Antwort');
 
-$('deckSel').onchange = function(){ deck = this.value; topic = ''; flipped = false; pick(); renderStudy(); };
-$('topSel').onchange = function(){ topic = this.value; flipped = false; pick(); renderStudy(); };
-$('dk').onchange = function(){ renderTopicList(''); };
-$('exp').onclick = function(){ var t = $('bk'); t.value = JSON.stringify(cards); t.select(); try{ document.execCommand('copy'); }catch(e){} };
+$('deckSel').onchange = function(){ deck = this.value; flipped = false; pick(); renderStudy(); };
+function say(t){ var m = $('msg'); if(m) m.textContent = t; }
+$('exp').onclick = function(){ var t = $('bk'); t.value = JSON.stringify(cards); t.select(); var ok = false; try{ ok = document.execCommand('copy'); }catch(e){} say(ok ? 'Code kopiert.' : 'Code markiert: lange drücken und Kopieren wählen.'); };
+var QK = ['q','frage','question','front','vorderseite','f'], AK = ['a','antwort','answer','back','rueckseite','rückseite'];
+function pickF(c, names){ for(var i = 0; i < names.length; i++){ if(c[names[i]] !== undefined && c[names[i]] !== null) return String(c[names[i]]); } return undefined; }
+function norm(o){
+  if(Array.isArray(o)) return o;
+  if(o && typeof o === 'object'){
+    var k = ['cards','karten','karteikarten','data','items','fragen'];
+    for(var i = 0; i < k.length; i++){ if(Array.isArray(o[k[i]])) return o[k[i]]; }
+    return Object.keys(o).map(function(x){ return {q: x, a: o[x]}; });
+  }
+  return [];
+}
+$('jf').onchange = function(){
+  var f = this.files && this.files[0], inp = this; if(!f) return;
+  var r = new FileReader();
+  r.onload = function(){
+    try{
+      var list = norm(JSON.parse(r.result)), n = 0, dk = $('dk').value;
+      list.forEach(function(c, i){
+        var q, a, d = dk;
+        if(Array.isArray(c)){ q = c[0]; a = c[1]; }
+        else if(c && typeof c === 'object'){ q = pickF(c, QK); a = pickF(c, AK); var x = pickF(c, ['deck','bereich','fach']); if(x && x.trim()) d = x.trim(); }
+        if(q === undefined || a === undefined || !String(q).trim() || !String(a).trim()) return;
+        cards.push({id: Date.now() + i, q: String(q).trim(), a: String(a).trim(), deck: d, box: 1}); n++;
+      });
+      save(); pick(); renderList(); renderStudy();
+      say(n ? n + ' Karten in ' + dk + ' hinzugefügt.' : 'Keine Frage/Antwort-Paare gefunden.');
+    }catch(e){ say('Datei nicht lesbar. Ist es gültiges JSON?'); }
+    inp.value = '';
+  };
+  r.readAsText(f);
+};
+$('nbBtn').onclick = function(){
+  var n = $('nb').value.trim(); if(!n) return;
+  if(decks().indexOf(n) < 0){ extra.push(n); try{ localStorage.setItem(BK, JSON.stringify(extra)); }catch(e){} }
+  $('nb').value = ''; renderDecks(); $('dk').value = n;
+};
+var armed = false;
 $('imp').onclick = function(){
-  if(!confirm('Alle Karten durch das Backup ersetzen?')) return;
+  if(!armed){ armed = true; $('imp').textContent = 'Wirklich ersetzen?'; return; }
+  armed = false; $('imp').textContent = 'Importieren';
   try{
     var d = JSON.parse($('bk').value); if(!Array.isArray(d)) throw 0;
     cards = d.filter(function(c){ return c && c.q !== undefined && c.a !== undefined; });
     cards.forEach(function(c, i){ if(!c.id) c.id = Date.now() + i; if(!c.box) c.box = 1; });
-    save(); pick(); renderList(); renderStudy(); $('bk').value = '';
-  }catch(e){ alert('Ungültiges Backup.'); }
+    save(); pick(); renderList(); renderStudy(); $('bk').value = ''; say(cards.length + ' Karten importiert.');
+  }catch(e){ say('Ungültiges Backup. Den ganzen Code einfügen.'); }
 };
 
 pick(); renderStudy(); renderList();
