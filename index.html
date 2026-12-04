@@ -155,35 +155,45 @@ function renderDecks(){
   });
   s.value = deck; renderDK();
 }
+var DAY = 86400000, IV = [0, 0, DAY, 3 * DAY, 7 * DAY, 21 * DAY], force = false;
+function status(c){ return !c.seen ? 'Neu' : ((c.box || 1) >= 3 ? 'Kann ich' : 'Üben'); }
 function pick(){
-  var open = inDeck().filter(function(c){ return c.box < 4; });
-  if(!open.length){ cur = null; return; }
-  var min = Math.min.apply(null, open.map(function(c){ return c.box; }));
-  var pool = open.filter(function(c){ return c.box === min; });
+  var now = Date.now();
+  var pool = inDeck().filter(function(c){ return force || !c.due || c.due <= now; });
   if(pool.length > 1) pool = pool.filter(function(c){ return c.id !== last; });
-  cur = pool[Math.floor(Math.random() * pool.length)];
+  if(!pool.length){ cur = null; return; }
+  var min = Math.min.apply(null, pool.map(function(c){ return c.last || 0; }));
+  var ties = pool.filter(function(c){ return (c.last || 0) === min; });
+  cur = ties[Math.floor(Math.random() * ties.length)];
 }
 
 function renderStudy(){
   renderDecks();
   var area = $('studyArea');
   area.innerHTML = '';
-  var dc = inDeck(), done = dc.filter(function(c){ return c.box >= 4; }).length;
-  $('cnt').textContent = done + ' von ' + dc.length + ' gelernt';
-  $('boxinfo').textContent = cur ? 'Stufe ' + cur.box + ' von 4' : '';
-  if(!inDeck().length){
+  var dc = inDeck(), n = {'Neu': 0, 'Üben': 0, 'Kann ich': 0};
+  dc.forEach(function(c){ n[status(c)]++; });
+  $('cnt').textContent = dc.length ? 'Neu ' + n['Neu'] + ' · Üben ' + n['Üben'] + ' · Kann ich ' + n['Kann ich'] : '';
+  $('boxinfo').textContent = cur ? status(cur) : '';
+  if(!dc.length){
     area.innerHTML = '<div class="empty">Noch keine Karten.<br>Lege im Tab „Karten“ deine erste an.</div>';
     return;
   }
   if(!cur){
-    var d = document.createElement('div');
-    d.className = 'empty';
-    d.textContent = 'Alle Karten gelernt. Stark!';
-    var b = document.createElement('button');
-    b.className = 'btn main'; b.style.marginTop = '16px'; b.style.width = '100%';
-    b.textContent = 'Von vorn beginnen';
-    b.onclick = function(){ inDeck().forEach(function(c){ c.box = 1; }); save(); pick(); flipped = false; renderStudy(); };
-    area.appendChild(d); area.appendChild(b);
+    var d = document.createElement('div'); d.className = 'empty';
+    d.textContent = 'Für jetzt alles geschafft. Gewusste Karten kommen nach einigen Tagen zurück, falsche gleich wieder.';
+    var b = document.createElement('button'); b.className = 'btn main'; b.style.width = '100%'; b.style.marginBottom = '10px';
+    b.textContent = 'Trotzdem weiter üben';
+    b.onclick = function(){ force = true; flipped = false; pick(); renderStudy(); };
+    var r = document.createElement('button'); r.className = 'btn bad'; r.style.width = '100%';
+    r.textContent = 'Fortschritt zurücksetzen';
+    var arm = false;
+    r.onclick = function(){
+      if(!arm){ arm = true; r.textContent = 'Wirklich zurücksetzen?'; return; }
+      inDeck().forEach(function(c){ c.seen = 0; c.box = 1; c.due = 0; c.last = 0; });
+      save(); pick(); renderStudy();
+    };
+    area.appendChild(d); area.appendChild(b); area.appendChild(r);
     return;
   }
   var scene = document.createElement('div'); scene.className = 'scene';
@@ -191,7 +201,7 @@ function renderStudy(){
   card.innerHTML = '<div class="face"><div class="l">Frage</div><div class="t"></div></div><div class="face back"><div class="l">Antwort</div><div class="t"></div></div>';
   var ts = card.querySelectorAll('.t');
   ts[0].textContent = cur.q; ts[1].textContent = cur.a;
-  [0, 1].forEach(function(i){ var n = ts[i].textContent.length; ts[i].style.fontSize = n > 140 ? '17px' : n > 70 ? '20px' : '24px'; });
+  [0, 1].forEach(function(i){ var m = ts[i].textContent.length; ts[i].style.fontSize = m > 140 ? '17px' : m > 70 ? '20px' : '24px'; });
   var faces = card.querySelectorAll('.face');
   if(cur.qi) faces[0].appendChild(mkImg(cur.qi));
   if(cur.ai) faces[1].appendChild(mkImg(cur.ai));
@@ -217,7 +227,10 @@ function renderBtns(){
 
 function answer(good){
   if(!cur || !flipped) return;
-  cur.box = good ? Math.min(4, cur.box + 1) : 1;
+  var now = Date.now();
+  cur.seen = (cur.seen || 0) + 1; cur.last = now;
+  cur.box = good ? Math.min(5, (cur.box || 1) + 1) : 1;
+  cur.due = good ? now + IV[cur.box] : now;
   last = cur.id; save(); flipped = false; pick(); renderStudy();
 }
 
@@ -228,7 +241,7 @@ function renderList(){
     var it = document.createElement('div'); it.className = 'item';
     var x = document.createElement('div'); x.className = 'x';
     var b = document.createElement('b'); b.textContent = c.q;
-    var s = document.createElement('span'); s.textContent = (c.deck ? c.deck + ' · ' : '') + c.a;
+    var s = document.createElement('span'); s.textContent = (c.deck ? c.deck + ' · ' : '') + status(c) + ' · ' + c.a;
     x.appendChild(b); x.appendChild(s);
     var bx = document.createElement('div'); bx.className = 'box'; bx.textContent = 'Stufe ' + c.box;
     var d = document.createElement('button'); d.className = 'del'; d.textContent = 'Löschen';
@@ -264,7 +277,7 @@ $('add').onclick = function(){
   save(); if(!cur){ pick(); } renderList(); renderStudy();
 };
 
-function tab(study){
+function tab(study){ force = false;
   $('vStudy').hidden = !study; $('vCards').hidden = study;
   $('tStudy').classList.toggle('on', study); $('tCards').classList.toggle('on', !study);
   if(study){ flipped = false; if(!cur) pick(); renderStudy(); } else { renderList(); }
@@ -284,7 +297,7 @@ function wire(id, label){
 }
 wire('qi', 'Bild zur Frage'); wire('ai', 'Bild zur Antwort');
 
-$('deckSel').onchange = function(){ deck = this.value; flipped = false; pick(); renderStudy(); };
+$('deckSel').onchange = function(){ deck = this.value; force = false; flipped = false; pick(); renderStudy(); };
 function say(t){ var m = $('msg'); if(m) m.textContent = t; }
 $('exp').onclick = function(){ var t = $('bk'); t.value = JSON.stringify(cards); t.select(); var ok = false; try{ ok = document.execCommand('copy'); }catch(e){} say(ok ? 'Code kopiert.' : 'Code markiert: lange drücken und Kopieren wählen.'); };
 var QK = ['q','frage','question','front','vorderseite','f'], AK = ['a','antwort','answer','back','rueckseite','rückseite'];
