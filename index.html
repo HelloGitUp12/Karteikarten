@@ -108,7 +108,7 @@ var seed = [
 var cards = load(), cur = null, flipped = false, last = null;
 
 function load(){
-  try{ var r = localStorage.getItem(KEY); if(r) return JSON.parse(r); }catch(e){}
+  try{ var r = localStorage.getItem(KEY); if(r){ var a = JSON.parse(r); a.forEach(function(c){ if((c.box || 1) >= 2){ c.box = 3; c.due = 4e15; c.seen = c.seen || 1; } }); return a; } }catch(e){}
   return seed;
 }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(cards)); }catch(e){ say('Speicher voll: Lösche ein paar Karten mit Bildern.'); } }
@@ -155,7 +155,7 @@ function renderDecks(){
   });
   s.value = deck; renderDK();
 }
-var DAY = 86400000, IV = [0, 0, DAY, 3 * DAY, 7 * DAY, 21 * DAY], force = false;
+var DAY = 86400000, FAR = 4e15, force = false;
 function status(c){ return !c.seen ? 'Neu' : ((c.box || 1) >= 3 ? 'Kann ich' : 'Üben'); }
 function pick(){
   var now = Date.now();
@@ -181,7 +181,7 @@ function renderStudy(){
   }
   if(!cur){
     var d = document.createElement('div'); d.className = 'empty';
-    d.textContent = 'Für jetzt alles geschafft. Gewusste Karten kommen nach einigen Tagen zurück, falsche gleich wieder.';
+    d.textContent = 'Für jetzt alles geschafft. Gewusste Karten bleiben weg, bis du den Fortschritt zurücksetzt.';
     var b = document.createElement('button'); b.className = 'btn main'; b.style.width = '100%'; b.style.marginBottom = '10px';
     b.textContent = 'Trotzdem weiter üben';
     b.onclick = function(){ force = true; flipped = false; pick(); renderStudy(); };
@@ -229,8 +229,8 @@ function answer(good){
   if(!cur || !flipped) return;
   var now = Date.now();
   cur.seen = (cur.seen || 0) + 1; cur.last = now;
-  cur.box = good ? Math.min(5, (cur.box || 1) + 1) : 1;
-  cur.due = good ? now + IV[cur.box] : now;
+  cur.box = good ? 3 : 1;
+  cur.due = good ? FAR : now;
   last = cur.id; save(); flipped = false; pick(); renderStudy();
 }
 
